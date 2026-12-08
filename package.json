@@ -1,0 +1,35 @@
+{
+  "name": "radar-social",
+  "version": "0.8.0",
+  "description": "Inteligência competitiva em redes sociais com IA: analisa seu perfil, descobre concorrentes, compara posts, anúncios e sites, e recomenda ações.",
+  "engines": {
+    "bun": ">=1.1"
+  },
+  "private": true,
+  "scripts": {
+    "start": "bun server/index.js",
+    "dev": "bun --watch server/index.js"
+  },
+  "type": "module",
+  "dependencies": {
+    "@elysiajs/static": "^1.4.12",
+    "elysia": "^1.4.32"
+  },
+  "license": "MIT",
+  "keywords": [
+    "marketing",
+    "competitive-intelligence",
+    "instagram",
+    "tiktok",
+    "social-media",
+    "ads-library",
+    "elysia",
+    "bun",
+    "ai"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/AbnerSilvaBarbosa/radar-social.git"
+  },
+  "homepage": "https://github.com/AbnerSilvaBarbosa/radar-social#readme"
+}

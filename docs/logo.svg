@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="Radar Social">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#241a5c"/><stop offset="1" stop-color="#0b0c14"/></linearGradient>
+    <linearGradient id="sw" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#7a5af8" stop-opacity="0"/><stop offset=".45" stop-color="#2e90fa" stop-opacity=".55"/><stop offset="1" stop-color="#ee46bc" stop-opacity=".9"/></linearGradient>
+    <linearGradient id="ln" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#7a5af8"/><stop offset="1" stop-color="#ee46bc"/></linearGradient>
+  </defs>
+  <rect width="128" height="128" rx="30" fill="url(#bg)"/>
+  <g fill="none" stroke="#fff" stroke-opacity=".22" stroke-width="2">
+    <circle cx="64" cy="64" r="46"/><circle cx="64" cy="64" r="31"/><circle cx="64" cy="64" r="16"/>
+    <path d="M64 14v100M14 64h100" stroke-opacity=".12"/>
+  </g>
+  <path d="M64 64 L64 18 A46 46 0 0 1 104.8 42.6 Z" fill="url(#sw)"/>
+  <path d="M64 64 L104.8 42.6" stroke="url(#ln)" stroke-width="3" stroke-linecap="round"/>
+  <circle cx="64" cy="64" r="4.5" fill="#fff"/>
+  <circle cx="88" cy="40" r="5" fill="#6ce9a6"/><circle cx="88" cy="40" r="9" fill="#6ce9a6" fill-opacity=".25"/>
+  <circle cx="44" cy="82" r="4" fill="#fdb022"/><circle cx="82" cy="88" r="3.4" fill="#7cd4fd"/>
+</svg>
