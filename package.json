@@ -1,14 +1,18 @@
 {
   "name": "radar-social",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "description": "Inteligência competitiva em redes sociais com IA: analisa seu perfil, descobre concorrentes, compara posts, anúncios e sites, e recomenda ações.",
   "engines": {
     "bun": ">=1.1"
   },
   "private": true,
   "scripts": {
-    "start": "bun server/index.js",
-    "dev": "bun --watch server/index.js"
+    "start": "vite build && bun server/index.ts",
+    "build": "vite build",
+    "dev": "bun --watch server/index.ts",
+    "dev:web": "vite",
+    "typecheck": "tsc --noEmit",
+    "test": "bun test"
   },
   "type": "module",
   "dependencies": {
@@ -31,5 +35,10 @@
     "type": "git",
     "url": "git+https://github.com/AbnerSilvaBarbosa/radar-social.git"
   },
-  "homepage": "https://github.com/AbnerSilvaBarbosa/radar-social#readme"
+  "homepage": "https://github.com/AbnerSilvaBarbosa/radar-social#readme",
+  "devDependencies": {
+    "@types/bun": "^1.4.5",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.2"
+  }
 }

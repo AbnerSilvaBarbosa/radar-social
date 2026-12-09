@@ -42,7 +42,7 @@ export function avatar(acc, size = 40) {
 }
 
 // Numero que anima ate o valor no navegador; o texto final ja vai no HTML.
-export const num = (v, opts = {}) => (v == null ? '–' : `<span data-count="${v}" data-dec="${opts.dec ?? 0}" data-suffix="${esc(opts.suffix || '')}">${opts.dec ? v.toLocaleString('pt-BR', { minimumFractionDigits: opts.dec, maximumFractionDigits: opts.dec }) : fmt(v)}${esc(opts.suffix || '')}</span>`);
+export const num = (v, opts: Record<string, any> = {}) => (v == null ? '–' : `<span data-count="${v}" data-dec="${opts.dec ?? 0}" data-suffix="${esc(opts.suffix || '')}">${opts.dec ? v.toLocaleString('pt-BR', { minimumFractionDigits: opts.dec, maximumFractionDigits: opts.dec }) : fmt(v)}${esc(opts.suffix || '')}</span>`);
 
 export const card = (inner, cls = '', i = 0) => `<section class="card rise ${cls}" style="--i:${i}">${inner}</section>`;
 export const cardHead = (title, sub = '', right = '') => `<header class="card-h"><div><h2>${title}</h2>${sub ? `<p class="sub">${sub}</p>` : ''}</div>${right}</header>`;
@@ -67,7 +67,7 @@ export function setupBanner(st) {
   return `<div class="banner rise">${icon('gear')}<div><b>Falta configurar antes de analisar.</b><span>Conecte ${miss.join(' e ')}.</span></div><div class="bn-a"><button class="btn sm2 primary" data-view="settings">Abrir configurações</button></div></div>`;
 }
 
-export function newView({ history = [], draft = {}, setup = null }) {
+export function newView({ history = [], draft = {}, setup = null }: { history?: any[]; draft?: Record<string, any>; setup?: any }) {
   const plats = { instagram: 'Instagram', tiktok: 'TikTok', facebook: 'Facebook', ads: 'Anúncios (Meta)', reddit: 'Reddit', google: 'Google' };
   const chips = (draft.competitors || []).map((h, i) => `<span class="chip">@${esc(h)}<button data-act="rm-comp" data-arg="${i}" aria-label="remover">×</button></span>`).join('');
   return `
@@ -118,7 +118,7 @@ export function runningView(job) {
   const phases = [...new Set(job.steps.map((s) => s.phase))];
   const me = job.partial?.me || job.result?.me;
   return `<div id="run-root">
-  ${card(`${cardHead(job.result ? 'Atualizando…' : 'Analisando…', 'Isso leva alguns minutos. Você pode acompanhar cada etapa abaixo.', `<span class="pill blue" id="run-cost"><i></i>US$ ${job.cost.toFixed(4)}</span>`)}
+  ${card(`${cardHead(job.result ? 'Atualizando…' : 'Analisando…', 'Isso leva alguns minutos. Você pode acompanhar cada etapa abaixo.', `<span class="rrow"><span class="pill blue" id="run-cost"><i></i>US$ ${job.cost.toFixed(4)}</span><button class="btn sm2 danger" data-act="cancel-job">${job.result ? 'Cancelar atualização' : 'Cancelar análise'}</button></span>`)}
     <div class="bar"><i id="run-bar" style="width:${progressPct(job)}%"></i></div>`, '', 0)}
   <div id="run-hero">${me?.profile ? card(profileHero(me, null), '', 1) : ''}</div>
   ${card(`<div id="run-steps">${phases.map((ph) => `<div class="phase" data-ph="${esc(ph)}"><h3>${esc(ph)}</h3><ul class="steps">${job.steps.map((s, i) => (s.phase === ph ? stepLi(s, i) : '')).join('')}</ul></div>`).join('')}</div>`, '', 2)}
@@ -161,7 +161,7 @@ export function chartData(accounts) {
       me: a.role === 'meu',
       color: a.role === 'meu' ? '#6941c6' : SERIES_COLORS[i % SERIES_COLORS.length],
       pts: a.instagram.posts
-        .filter((p) => p.postedAt && a.profile?.followers)
+        .filter((p) => p.postedAt && a.profile?.followers && !p.likesHidden)
         .map((p) => ({ t: new Date(p.postedAt).getTime(), y: ((p.likes + p.comments) / a.profile.followers) * 100, url: p.url, pa: `instagram|${p.id}`, th: p.thumb || '', tx: (p.text || '').slice(0, 90) }))
         .sort((x, y) => x.t - y.t),
     }))
@@ -266,13 +266,13 @@ export function postCard(p, i = 0) {
   return `<article class="post rise" style="--i:${Math.min(i, 12)}" data-act="post" data-arg="${esc(p.platform)}|${esc(p.id)}" tabindex="0" role="button" aria-label="Ver detalhes do post de @${esc(p.handle)}">${p.thumb ? `<div class="th"><img loading="lazy" referrerpolicy="no-referrer" src="${esc(p.thumb)}" alt="" onerror="this.parentNode.classList.add('noimg');this.remove()"></div>` : '<div class="th noimg"></div>'}
     <div class="pb"><div class="ph"><b>@${esc(p.handle)}</b>${pill(p.platform, 'gray', false)}${p.type ? `<span class="muted">${esc(p.type)}</span>` : ''}<span class="muted">${date(p.postedAt)}</span></div>
     <p class="pt">${esc(p.text) || '<i class="muted">sem legenda</i>'}</p>
-    <div class="pm"><span>${icon('heart')}${fmt(p.likes)}</span><span>${icon('msg')}${fmt(p.comments)}</span>${p.views ? `<span>${icon('play')}${fmt(p.views)}</span>` : ''}${p.rate != null ? `<span class="rt" title="engajamento ÷ seguidores">${p.rate}%</span>` : ''}</div></div></article>`;
+    <div class="pm"><span${p.likesHidden ? ' title="O Instagram não informa as curtidas deste post"' : ''}>${icon('heart')}${p.likesHidden ? '–' : fmt(p.likes)}</span><span>${icon('msg')}${fmt(p.comments)}</span>${p.views ? `<span>${icon('play')}${fmt(p.views)}</span>` : ''}${p.rate != null ? `<span class="rt" title="engajamento ÷ seguidores">${p.rate}%</span>` : ''}</div></div></article>`;
 }
 
 export function profileView(job) {
   const r = job.result;
   const me = r.me;
-  const posts = me.instagram.posts.map((p) => ({ ...p, rate: me.profile?.followers ? +(((p.likes + p.comments) / me.profile.followers) * 100).toFixed(3) : null })).sort((a, b) => b.likes + b.comments - (a.likes + a.comments));
+  const posts = me.instagram.posts.map((p) => ({ ...p, rate: me.profile?.followers && !p.likesHidden ? +(((p.likes + p.comments) / me.profile.followers) * 100).toFixed(3) : null })).sort((a, b) => (b.likesHidden ? -1 : b.likes + b.comments) - (a.likesHidden ? -1 : a.likes + a.comments));
   const m = me.metrics;
   return `
   ${card(profileHero(me, r.benchmark), 'hero-me', 0)}
@@ -331,11 +331,11 @@ function scopePosts(job, pf) {
 export function listPosts(job, pf) {
   const { accs, scoped } = scopePosts(job, pf);
   const fol = Object.fromEntries(accs.map((a) => [a.handle, baseOf(a, pf.tab)]));
-  let posts = scoped.flatMap((a) => postsOf(a, pf.tab)).map((p) => ({ ...p, rate: fol[p.handle] ? +((eng(p) / fol[p.handle]) * 100).toFixed(3) : null }));
+  let posts = scoped.flatMap((a) => postsOf(a, pf.tab)).map((p) => ({ ...p, rate: fol[p.handle] && !p.likesHidden ? +((eng(p) / fol[p.handle]) * 100).toFixed(3) : null }));
   const types = [...new Set(posts.map((p) => p.type).filter(Boolean))];
   if (pf.type) posts = posts.filter((p) => p.type === pf.type);
-  const key = { relevant: (p) => p.rate ?? -1, views: (p) => p.views, comments: (p) => p.comments, likes: (p) => p.likes, shares: (p) => p.shares || 0, recent: (p) => (p.postedAt ? new Date(p.postedAt).getTime() : 0) }[pf.sort] || ((p) => p.rate ?? -1);
-  posts.sort((a, b) => key(b) - key(a) || b.likes - a.likes);
+  const key = { relevant: (p) => p.rate ?? -1, views: (p) => p.views, comments: (p) => p.comments, likes: (p) => (p.likesHidden ? -1 : p.likes), shares: (p) => p.shares || 0, recent: (p) => (p.postedAt ? new Date(p.postedAt).getTime() : 0) }[pf.sort] || ((p) => p.rate ?? -1);
+  posts.sort((a, b) => key(b) - key(a) || (b.likes ?? -1) - (a.likes ?? -1));
   return { posts, types, total: posts.length };
 }
 
@@ -399,9 +399,11 @@ export function postModal(job, found) {
   const { post: p, acc } = found;
   const tab = p.platform;
   const list = acc ? postsOf(acc, tab) : [];
-  const avg = (k) => (list.length ? list.reduce((s, x) => s + (x[k] || 0), 0) / list.length : 0);
+  const usable = (k) => (k === 'likes' ? list.filter((x) => !x.likesHidden) : list);
+  const avg = (k) => { const l = usable(k); return l.length ? l.reduce((s, x) => s + (x[k] || 0), 0) / l.length : 0; };
+  const hidden = !!p.likesHidden;
   const base = acc ? baseOf(acc, tab) : 0;
-  const rank = list.length ? [...list].sort((a, b) => eng(b) - eng(a)).findIndex((x) => x.id === p.id) + 1 : null;
+  const rank = list.length && !hidden ? [...list].filter((x) => !x.likesHidden).sort((a, b) => eng(b) - eng(a)).findIndex((x) => x.id === p.id) + 1 : null;
   const w = when(p.postedAt);
   const m = acc?.metrics;
   const tags = (p.text.toLowerCase().match(/#[\p{L}\p{N}_]+/gu) || []);
@@ -409,7 +411,7 @@ export function postModal(job, found) {
   const bestHour = m?.bestHour && w ? w.hour === m.bestHour : null;
   const tile = (label, v, extra = '') => `<div class="mt"><span>${label}</span><b>${fmt(v)}</b>${extra}</div>`;
   const row = (label, v, k) => `<tr><td>${label}</td><td class="r"><b>${fmt(v)}</b></td><td class="r muted">${fmt(Math.round(avg(k)))}</td><td class="r">${ratioPill(v, avg(k))}</td></tr>`;
-  const rate = base ? +((eng(p) / base) * 100).toFixed(3) : null;
+  const rate = base && !hidden ? +((eng(p) / base) * 100).toFixed(3) : null;
   const canComment = ['instagram', 'tiktok'].includes(p.platform) && /^https?:/.test(p.url || '');
   return `<div class="modal-back" data-act="close-modal"><div class="modal" role="dialog" aria-modal="true" aria-label="Detalhes do post" data-modal="${esc(p.platform)}|${esc(p.id)}">
     <button class="x" data-act="close-modal" aria-label="Fechar">×</button>
@@ -418,8 +420,9 @@ export function postModal(job, found) {
         ${w ? `<p class="muted">${esc(w.full)}</p>` : ''}
         <div class="pills">${w ? pill(`${w.day} às ${w.hour}`, bestDay && bestHour ? 'green' : 'gray', false) : ''}${bestDay && bestHour ? pill('No melhor dia e horário do perfil', 'green', false) : bestHour ? pill('No melhor horário do perfil', 'green', false) : bestDay ? pill('No melhor dia do perfil', 'green', false) : ''}${rank ? pill(`${rank}º de ${list.length} posts do perfil`, rank <= 3 ? 'green' : 'gray', false) : ''}</div>
         <a class="btn sm2" href="${safeUrl(p.url)}" target="_blank" rel="noopener">${icon('link')} Abrir no ${esc(TABS[p.platform] || p.platform)}</a></div></div>
-    <div class="m-tiles">${tile('Curtidas', p.likes)}${tile('Comentários', p.comments)}${p.views ? tile('Visualizações', p.views) : ''}${p.shares ? tile('Compartilhamentos', p.shares) : ''}${rate != null ? `<div class="mt"><span>Engajamento</span><b>${rate.toLocaleString('pt-BR')}%</b></div>` : ''}</div>
-    ${list.length > 1 ? `<h3>Contra a média do perfil <small class="muted">(${list.length} posts analisados)</small></h3><table class="tbl mini"><thead><tr><th></th><th class="r">Este post</th><th class="r">Média</th><th class="r">Diferença</th></tr></thead><tbody>${row('Curtidas', p.likes, 'likes')}${row('Comentários', p.comments, 'comments')}${p.views ? row('Visualizações', p.views, 'views') : ''}</tbody></table>` : ''}
+    <div class="m-tiles">${hidden ? `<div class="mt" title="O Instagram não informa as curtidas deste post"><span>Curtidas</span><b>–</b></div>` : tile('Curtidas', p.likes)}${tile('Comentários', p.comments)}${p.views ? tile('Visualizações', p.views) : ''}${p.shares ? tile('Compartilhamentos', p.shares) : ''}${rate != null ? `<div class="mt"><span>Engajamento</span><b>${rate.toLocaleString('pt-BR')}%</b></div>` : ''}</div>
+    ${list.length > 1 ? `<h3>Contra a média do perfil <small class="muted">(${list.length} posts analisados)</small></h3><table class="tbl mini"><thead><tr><th></th><th class="r">Este post</th><th class="r">Média</th><th class="r">Diferença</th></tr></thead><tbody>${hidden ? '' : row('Curtidas', p.likes, 'likes')}${row('Comentários', p.comments, 'comments')}${p.views ? row('Visualizações', p.views, 'views') : ''}</tbody></table>` : ''}
+    ${hidden ? `<p class="muted">As curtidas deste post não estão disponíveis: o Instagram esconde o número de quem lê os dados de fora (comum em posts recentes e em colaborações). Por isso ele fica fora das médias e do cálculo de engajamento. Os comentários e as visualizações abaixo são reais.</p>` : ''}
     <div class="m-derived">${p.likes ? `<span>${pill(`${Math.round((p.comments / p.likes) * 1000)} comentários por 1.000 curtidas`, 'gray', false)}</span>` : ''}${p.views && p.likes ? `<span>${pill(`${((p.likes / p.views) * 100).toFixed(1)}% de quem viu curtiu`, 'gray', false)}</span>` : ''}${p.views && base ? `<span>${pill(`Views = ${(p.views / base).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}× os seguidores`, 'gray', false)}</span>` : ''}</div>
     <h3>Legenda <small class="muted">${p.text.length} caracteres</small></h3>
     <p class="cap">${esc(p.text) || '<i class="muted">sem legenda</i>'}</p>
@@ -440,7 +443,7 @@ export function sitesView(job) {
   const r = job.result;
   const accs = [r.me, ...activeComps(r)];
   const yes = (v) => pill(v ? 'Sim' : 'Não', v ? 'green' : 'red', false);
-  const rows = [
+  const rows: [string, (x: any) => string][] = [
     ['Nota geral', (s) => `<b>${s.score}</b>/100`],
     ['Tempo de resposta', (s) => `${(s.loadMs / 1000).toFixed(1)}s`],
     ['HTTPS', (s) => yes(s.https)], ['Pixel da Meta', (s) => yes(s.pixels.meta)], ['Google Analytics / Tag Manager', (s) => yes(s.pixels.googleAnalytics || s.pixels.tagManager)],
@@ -513,7 +516,7 @@ export function ownerBlock(c) {
 }
 
 // ---------- Configuracoes ----------
-export function settingsView(st, ui = {}) {
+export function settingsView(st, ui: Record<string, any> = {}) {
   if (!st) return `<div class="cm-load"><i class="spin"></i> Carregando configurações…</div>`;
   const m = st.monid;
   return `
@@ -571,7 +574,7 @@ export function adsView(job, af) {
   const r = job.result;
   const accs = [r.me, ...activeComps(r)];
   if (!accs.some((a) => a.ads)) return card(`${cardHead('Anúncios dos concorrentes')}${empty('Esta análise foi feita sem a coleta de anúncios. Rode uma nova análise com "Anúncios (Meta)" marcado.')}`);
-  const rows = [
+  const rows: [string, (x: any) => string][] = [
     ['Anúncios ativos', (s) => `<b>${s.active}</b>${s.hasMore ? '+' : ''}`],
     ['Novos nos últimos 30 dias', (s) => s.newLast30],
     ['Mais antigo no ar', (s) => (s.oldestActiveDays != null ? `${s.oldestActiveDays} dias` : '–')],
@@ -617,7 +620,7 @@ function runCard(r, i) {
     ${ads.length ? `<h4 class="h4">Anúncios novos</h4><ul class="bul">${ads.map((a) => `<li><b>@${esc(a.handle)}</b> ${a.format ? `(${esc(a.format)}) ` : ''}<a href="${safeUrl(a.url)}" target="_blank" rel="noopener">${esc(a.body.slice(0, 110) || 'ver anúncio')}</a></li>`).join('')}</ul>` : ''}</article>`;
 }
 
-export function monitorView(job, mon, ui = {}) {
+export function monitorView(job, mon, ui: Record<string, any> = {}) {
   if (!mon) return `<div class="cm-load"><i class="spin"></i> Carregando monitoramento…</div>`;
   const metric = ui.metric || 'followers';
   const ctl = `<div class="mon-ctl">
@@ -637,7 +640,7 @@ export function monitorView(job, mon, ui = {}) {
 export function settingsAi(st, ui) {
   const cur = st.providers[st.ai.provider];
   const mode = ui.mode || (cur.kind === 'cli' ? 'cli' : 'api');
-  const apiProvs = Object.entries(st.providers).filter(([, v]) => v.kind !== 'cli');
+  const apiProvs = Object.entries<any>(st.providers).filter(([, v]) => v.kind !== 'cli');
   const prov = apiProvs.some(([k]) => k === ui.provider) ? ui.provider : cur.kind !== 'cli' ? st.ai.provider : 'anthropic';
   const P = st.providers[prov];
   const c = st.claude;

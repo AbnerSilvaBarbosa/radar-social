@@ -33,9 +33,18 @@ export async function instagramProfile(handle) {
   };
 }
 
+// O Instagram entrega `3` como curtida falsa (placeholder) para scrapers em posts recentes ou em colaborações.
+// Esse numero nao e real: marca como indisponivel em vez de usar um valor errado nas contas.
+export function markHiddenLikes(posts) {
+  for (const p of posts) {
+    if (p.platform === 'instagram' && p.likes === 3) { p.likes = null; p.likesHidden = true; }
+  }
+  return posts;
+}
+
 const IG_TYPES = { 1: 'foto', 2: 'video', 8: 'carrossel' };
 
-function normSftPosts(o, handle, type) {
+function normSftPosts(o, handle, type?: string) {
   const list = o?.posts || o?.reels || o?.items || [];
   return list.map((p) => ({
     platform: 'instagram',
@@ -86,13 +95,13 @@ export async function instagramPosts(handle, { pages = 1 } = {}) {
     }
     const seen = new Set();
     const uniq = posts.filter((p) => (seen.has(p.id) ? false : seen.add(p.id)));
-    if (uniq.length) return { posts: uniq, cost, source: `scrapecreators (${uniq.length} posts)` };
+    if (uniq.length) return { posts: markHiddenLikes(uniq), cost, source: `scrapecreators (${uniq.length} posts)` };
   }
   const a = await runEndpoint({ provider: 'sft', endpoint: '/free/instagram/posts', body: { handle, limit: 12 } });
   cost += a.cost;
   if (a.ok) {
     const posts = normSftPosts(a.output, handle);
-    if (posts.length) return { posts, cost, source: 'sft/free/instagram/posts' };
+    if (posts.length) return { posts: markHiddenLikes(posts), cost, source: 'sft/free/instagram/posts' };
   }
   // Fallback pago (~US$ 0,002): ScrapeCreators
   const b = await runEndpoint({
@@ -103,7 +112,7 @@ export async function instagramPosts(handle, { pages = 1 } = {}) {
   cost += b.cost;
   if (b.ok) {
     const posts = normCreatorsPosts(b.output, handle);
-    if (posts.length) return { posts, cost, source: 'scrapecreators/instagram/user-posts' };
+    if (posts.length) return { posts: markHiddenLikes(posts), cost, source: 'scrapecreators/instagram/user-posts' };
   }
   return { posts: [], cost, error: `${a.error || 'vazio'} | ${b.error || 'vazio'}` };
 }

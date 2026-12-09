@@ -384,3 +384,9 @@ code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;ba
 .mode{position:relative;text-align:left;display:flex;flex-direction:column;gap:4px;padding:16px;border:1px solid var(--line);border-radius:14px;background:var(--card);transition:border-color .15s,box-shadow .15s,transform .15s var(--ease)}
 .mode:hover{transform:translateY(-1px)}.mode.on{border-color:var(--purple-d);box-shadow:0 0 0 3px color-mix(in srgb,var(--purple-d) 18%,transparent)}
 .mode small{color:var(--mut);font-size:13px}.mode em{position:absolute;top:12px;right:12px;font-style:normal;font-size:11px;color:var(--green);background:var(--green-bg);padding:1px 8px;border-radius:99px}
+
+/* ---------- v0.9: cancelar ---------- */
+.rrow{display:flex;gap:10px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
+.btn.danger{color:var(--red);border-color:color-mix(in srgb,var(--red-d) 35%,var(--line))}
+.btn.danger:hover{background:var(--red-bg)}
+#msg{max-width:60ch}

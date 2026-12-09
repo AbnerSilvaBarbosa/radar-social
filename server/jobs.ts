@@ -1,7 +1,7 @@
 // Orquestra uma analise: coleta o perfil, a IA entende o negocio, descobre concorrentes, coleta tudo,
 // analisa numeros e sites e gera o relatorio de recomendacoes.
 import { randomUUID } from 'node:crypto';
-import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as C from './collectors.js';
@@ -11,18 +11,40 @@ import { findCandidates } from './discover.js';
 import { analyzeSite } from './site.js';
 import { balance } from './monid.js';
 import { buildOwner } from './owners.js';
+import { Cancelled, ctx, isCancelled } from './cancel.js';
 import { collectAds, daysRunning } from './ads.js';
+import type { Account, Job } from '../shared/types.ts';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const JOBS_DIR = path.join(ROOT, 'data', 'jobs');
-const jobs = new Map();
+const jobs = new Map<string, Job>();
+const controllers = new Map(); // analises em andamento -> AbortController
 
 export const getJob = (id) => jobs.get(id) || null;
+
+// Analises salvas antes da correcao guardaram a curtida falsa (3) do Instagram: marca e recalcula os numeros.
+function migrateHiddenLikes(job) {
+  const res = job.result;
+  if (!res?.me?.instagram) return false;
+  let changed = false;
+  for (const a of [res.me, ...(res.competitors || [])]) {
+    const posts = a.instagram?.posts || [];
+    if (posts.some((p) => p.likes === 3 && !p.likesHidden) || (posts.some((p) => p.likesHidden) && a.metrics?.hiddenLikes === undefined)) {
+      C.markHiddenLikes(posts);
+      a.instagram.metrics = accountMetrics(a.profile, posts);
+      a.metrics = a.instagram.metrics;
+      changed = true;
+    }
+  }
+  if (changed) { computeNumbers(job); res.reportStale = true; }
+  return changed;
+}
 
 export async function loadJob(id) {
   if (jobs.has(id)) return jobs.get(id);
   try {
     const job = JSON.parse(await readFile(path.join(JOBS_DIR, `${id}.json`), 'utf8'));
+    if (migrateHiddenLikes(job)) await persist(job).catch(() => {});
     jobs.set(id, job);
     return job;
   } catch {
@@ -69,14 +91,40 @@ async function persist(job) {
 /** input: { me, competitors[], objective, platforms[], autoDiscover, maxCompetitors } */
 export async function startJob(input) {
   input.excluded = await blocked(input.me);
-  const job = { id: randomUUID().slice(0, 8), createdAt: new Date().toISOString(), status: 'running', input, steps: [], cost: 0, result: null };
+  const job: Job = { id: randomUUID().slice(0, 8), createdAt: new Date().toISOString(), status: 'running', input, steps: [], cost: 0, result: null };
   jobs.set(job.id, job);
-  run(job).catch((e) => {
-    job.status = 'error';
-    job.error = e.message;
-    persist(job);
-  });
+  const ac = new AbortController();
+  controllers.set(job.id, ac);
+  ctx.run({ signal: ac.signal }, () => run(job))
+    .catch((e) => {
+      if (e instanceof Cancelled || ac.signal.aborted) { job.status = 'cancelled'; return; }
+      job.status = 'error';
+      job.error = e.message;
+      if (job.result) persist(job); // falha antes de ter resultado (ex.: @ errado) nao polui o historico
+    })
+    .finally(() => controllers.delete(job.id));
   return job;
+}
+
+/** Cancela uma analise (ou uma atualizacao) em andamento e interrompe as chamadas em curso. */
+export async function cancelJob(id) {
+  const job = jobs.get(id);
+  const ac = controllers.get(id);
+  if (!job || !ac || job.status !== 'running') return null;
+  const isRefresh = !!job.result;
+  ac.abort();
+  const cost = job.cost;
+  if (isRefresh) {
+    job.status = 'done';
+    job.steps = [];
+    job.refreshError = null;
+    await persist(job);
+  } else {
+    job.status = 'cancelled';
+    jobs.delete(id);
+    await unlink(path.join(JOBS_DIR, `${id}.json`)).catch(() => {});
+  }
+  return { cost, kind: isRefresh ? 'refresh' : 'analysis' };
 }
 
 // Executa uma etapa registrando status/detalhe para a UI acompanhar.
@@ -84,14 +132,17 @@ function track(job, phase, label) {
   const s = { phase, label, status: 'running', detail: '' };
   job.steps.push(s);
   return async (fn) => {
+    if (isCancelled()) { s.status = 'error'; s.detail = 'cancelado'; throw new Cancelled(); }
     try {
       const r = await fn();
       job.cost += r?.cost || 0;
+      if (isCancelled()) { s.status = 'error'; s.detail = 'cancelado'; throw new Cancelled(); }
       const empty = r?.error && !(r.posts?.length || r.results?.length || r.profile || r.candidates?.length || r.score != null);
       s.status = empty ? 'error' : 'done';
       s.detail = r?.error ? String(r.error).slice(0, 140) : r?.source ? `via ${r.source}` : r?.detail || '';
       return r;
     } catch (e) {
+      if (e instanceof Cancelled || isCancelled()) { s.status = 'error'; s.detail = 'cancelado'; throw new Cancelled(); }
       s.status = 'error';
       s.detail = String(e.message).slice(0, 140);
       return { error: e.message };
@@ -102,11 +153,18 @@ function track(job, phase, label) {
 export async function collectAccount(job, handle, role, platforms, { pages = 1 } = {}) {
   const on = (p) => platforms.includes(p);
   const t = (label) => track(job, role === 'meu' ? 'Seu perfil' : 'Concorrentes', `${label} @${handle}`);
-  const acc = { handle, role, name: handle, profile: null, instagram: { posts: [], metrics: null }, tiktok: null, facebook: null, site: null };
+  const acc: Account = { handle, role, name: handle, profile: null, instagram: { posts: [], metrics: null }, tiktok: null, facebook: null, site: null };
 
   if (on('instagram')) {
     const pr = await t('Instagram: perfil')(() => C.instagramProfile(handle));
     acc.profile = pr.profile || null;
+    if (role === 'meu' && !acc.profile) {
+      // Falha rapida: sem o proprio perfil nao ha o que analisar, e um @ errado nao deve gastar tempo nem saldo.
+      const notFound = /404|não encontrad|not.?found/i.test(pr.error || '');
+      throw new Error(notFound
+        ? `O perfil @${handle} não foi encontrado no Instagram. Confira se o @ está escrito certo e se a conta é pública.`
+        : `Não consegui carregar o perfil @${handle} agora (${pr.error || 'sem resposta'}). Tente de novo em instantes.`);
+    }
     acc.name = acc.profile?.name || handle;
     const po = await t('Instagram: posts')(() => C.instagramPosts(handle, { pages }));
     acc.instagram.posts = po.posts || [];
@@ -131,7 +189,7 @@ export async function collectAccount(job, handle, role, platforms, { pages = 1 }
       }),
     acc.profile?.link &&
       t('Site: análise')(async () => {
-        const r = await analyzeSite(acc.profile.link);
+        const r: any = await analyzeSite(acc.profile.link);
         acc.site = r;
         return r.error ? { error: r.error } : { score: r.score, detail: `nota ${r.score}/100` };
       }),
@@ -183,7 +241,7 @@ function median(a) {
 }
 
 function benchmark(me, comps) {
-  const defs = [
+  const defs: [string, string, (a: any) => any][] = [
     ['followers', 'Seguidores', (a) => a.metrics.followers],
     ['engagementRate', 'Engajamento / seguidor (%)', (a) => a.metrics.engagementRate],
     ['avgLikes', 'Curtidas por post', (a) => a.metrics.avgLikes],
@@ -316,7 +374,10 @@ async function run(job) {
   job.partial.chosen = chosen;
 
   // 4) Coleta dos concorrentes
-  const comps = await collectMany(job, chosen, platforms, { pages });
+  let comps = await collectMany(job, chosen, platforms, { pages });
+  const dead = platforms.includes('instagram') ? comps.filter((c) => !c.profile && !c.instagram.posts.length) : [];
+  for (const c of dead) job.steps.push({ phase: 'Concorrentes', label: `@${c.handle} ignorado: perfil não encontrado`, status: 'error', detail: 'confira o @' });
+  comps = comps.filter((c) => !dead.includes(c));
 
   // 5) Escuta de mercado (em paralelo com a busca de donos/sócios)
   const ownersP = job.input.owners !== false ? collectOwners(job, comps) : Promise.resolve();
@@ -359,11 +420,16 @@ export async function excludeCompetitor(job, handle, on = true) {
 export function refreshJob(job, { replace = false, add = [] } = {}) {
   job.status = 'running';
   job.steps = [];
-  refresh(job, { replace, add }).catch((e) => {
-    job.status = 'done';
-    job.refreshError = e.message;
-    persist(job);
-  });
+  const ac = new AbortController();
+  controllers.set(job.id, ac);
+  ctx.run({ signal: ac.signal }, () => refresh(job, { replace, add }))
+    .catch((e) => {
+      if (e instanceof Cancelled || ac.signal.aborted) return; // cancelJob ja restaurou o estado
+      job.status = 'done';
+      job.refreshError = e.message;
+      persist(job);
+    })
+    .finally(() => controllers.delete(job.id));
 }
 
 async function refresh(job, { replace, add }) {
@@ -404,7 +470,7 @@ async function refresh(job, { replace, add }) {
 }
 
 // ---------- Quem esta por tras (donos/socios) de um concorrente ----------
-export function discoverOwner(job, handle, { cnpj } = {}) {
+export function discoverOwner(job, handle, { cnpj }: { cnpj?: string } = {}) {
   const acc = job.result?.competitors.find((c) => c.handle === handle) || (job.result?.me.handle === handle ? job.result.me : null);
   if (!acc) return false;
   acc.owner = { status: 'running', at: new Date().toISOString() };

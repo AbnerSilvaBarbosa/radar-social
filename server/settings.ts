@@ -10,7 +10,7 @@ const FILE = path.join(ROOT, 'data', 'settings.json');
 const CLAUDE_BIN = process.env.CLAUDE_BIN || 'claude';
 
 /** Provedores de IA suportados. `kind`: cli | anthropic | openai (API compativel com OpenAI). */
-export const PROVIDERS = {
+export const PROVIDERS: Record<string, { label: string; kind: string; needsKey: boolean; model?: string; baseUrl?: string; keyUrl?: string }> = {
   'claude-cli': { label: 'Claude no seu computador', kind: 'cli', needsKey: false },
   anthropic: { label: 'Anthropic (API)', kind: 'anthropic', needsKey: true, model: 'claude-sonnet-5-5', keyUrl: 'https://console.anthropic.com/settings/keys' },
   openai: { label: 'OpenAI (API)', kind: 'openai', needsKey: true, baseUrl: 'https://api.openai.com/v1', model: 'gpt-4.1', keyUrl: 'https://platform.openai.com/api-keys' },
@@ -50,7 +50,7 @@ export async function saveAi({ provider, model, baseUrl, apiKey, clearKey }) {
   if (!PROVIDERS[provider]) throw new Error('Provedor inválido');
   const all = await read();
   const prev = all.ai || {};
-  const next = { provider, model: String(model || '').trim().slice(0, 120), baseUrl: String(baseUrl || '').trim().slice(0, 300) };
+  const next: Record<string, any> = { provider, model: String(model || '').trim().slice(0, 120), baseUrl: String(baseUrl || '').trim().slice(0, 300) };
   if (next.baseUrl && !/^https?:\/\//.test(next.baseUrl)) throw new Error('A URL base precisa começar com http:// ou https://');
   // A chave so e trocada quando uma nova e enviada; chaves de outro provedor ficam guardadas separadas.
   next.keys = { ...(prev.keys || {}) };
@@ -62,10 +62,10 @@ export async function saveAi({ provider, model, baseUrl, apiKey, clearKey }) {
 
 const hint = (k) => (k ? `${k.slice(0, 4)}…${k.slice(-4)}` : '');
 
-function run(bin, args, timeoutMs = 15000) {
+function run(bin: string, args: string[], timeoutMs = 15000): Promise<{ ok: boolean; out: string; err: string; missing?: boolean }> {
   return new Promise((resolve) => {
     let out = '', err = '', done = false;
-    const fin = (r) => { if (!done) { done = true; resolve(r); } };
+    const fin = (r: any) => { if (!done) { done = true; resolve(r); } };
     let child;
     try { child = spawn(bin, args, { env: { ...process.env, NO_COLOR: '1' } }); } catch (e) { return fin({ ok: false, out: '', err: e.message, missing: true }); }
     const t = setTimeout(() => { child.kill('SIGKILL'); fin({ ok: false, out, err: 'timeout' }); }, timeoutMs);
@@ -80,7 +80,7 @@ export async function claudeStatus() {
   const v = await run(CLAUDE_BIN, ['--version']);
   if (v.missing) return { installed: false, loggedIn: false };
   const st = await run(CLAUDE_BIN, ['auth', 'status']);
-  let j = {};
+  let j: any = {};
   try { j = JSON.parse(st.out.slice(st.out.indexOf('{'))); } catch {}
   // Nao expomos e-mail/organizacao: so o necessario para a tela.
   return { installed: true, version: v.out.trim().split(' ')[0], loggedIn: !!j.loggedIn, authMethod: j.authMethod || null };

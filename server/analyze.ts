@@ -1,4 +1,5 @@
 // Metricas de comparacao e insights em portugues, calculados sem IA (deterministicos e baratos).
+import type { Bucket } from '../shared/types.ts';
 const TZ = 'America/Sao_Paulo';
 const DAYS = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sab'];
 
@@ -14,16 +15,16 @@ function localParts(iso) {
   return { weekday: wd, hour: Number(parts.hour) % 24 };
 }
 
-function topKey(counter) {
-  let best = null;
+function topKey(counter: Record<string, { score: number; n: number }>) {
+  let best: { key: string; score: number; n: number } | null = null;
   for (const [k, v] of Object.entries(counter)) if (!best || v.score > best.score) best = { key: k, ...v };
   return best;
 }
 
 export function hashtags(posts, n = 8) {
-  const c = {};
+  const c: Record<string, number> = {};
   for (const p of posts)
-    for (const t of new Set((p.text || '').toLowerCase().match(/#[\p{L}\p{N}_]+/gu) || []))
+    for (const t of new Set<string>((p.text || '').toLowerCase().match(/#[\p{L}\p{N}_]+/gu) || []))
       c[t] = (c[t] || 0) + 1;
   return Object.entries(c)
     .sort((a, b) => b[1] - a[1])
@@ -31,30 +32,34 @@ export function hashtags(posts, n = 8) {
     .map(([tag, count]) => ({ tag, count }));
 }
 
-export function accountMetrics(profile, posts) {
+export function accountMetrics(profile, allPosts) {
+  // Posts com curtidas indisponiveis ficam fora das medias de curtida/engajamento (nao da pra calcular certo).
+  const posts = allPosts.filter((p) => !p.likesHidden);
+  const hiddenLikes = allPosts.length - posts.length;
   const followers = profile?.followers || 0;
-  const withDate = posts.filter((p) => p.postedAt).sort((a, b) => new Date(b.postedAt) - new Date(a.postedAt));
+  const withDate = posts.filter((p) => p.postedAt).sort((a, b) => new Date(b.postedAt).getTime() - new Date(a.postedAt).getTime());
   const likes = avg(posts.map((p) => p.likes));
   const comments = avg(posts.map((p) => p.comments));
   const engagement = avg(posts.map(eng));
   let perWeek = null;
-  if (withDate.length >= 2) {
-    const span = (new Date(withDate[0].postedAt) - new Date(withDate.at(-1).postedAt)) / 86400000;
-    if (span > 0) perWeek = round(((withDate.length - 1) / span) * 7);
+  const allDated = allPosts.filter((p) => p.postedAt).sort((a, b) => new Date(b.postedAt).getTime() - new Date(a.postedAt).getTime());
+  if (allDated.length >= 2) {
+    const span = (new Date(allDated[0].postedAt).getTime() - new Date(allDated.at(-1).postedAt).getTime()) / 86400000;
+    if (span > 0) perWeek = round(((allDated.length - 1) / span) * 7);
   }
-  const byDay = {};
-  const byHour = {};
+  const byDay: Record<string, Bucket> = {};
+  const byHour: Record<string, Bucket> = {};
   for (const p of withDate) {
     const { weekday, hour } = localParts(p.postedAt);
     const e = eng(p);
-    for (const [map, k] of [[byDay, DAYS[weekday]], [byHour, `${String(hour).padStart(2, '0')}h`]]) {
+    for (const [map, k] of [[byDay, DAYS[weekday]], [byHour, `${String(hour).padStart(2, '0')}h`]] as [Record<string, Bucket>, string][]) {
       map[k] ||= { score: 0, n: 0 };
       map[k].score += e;
       map[k].n++;
     }
   }
   for (const m of [byDay, byHour]) for (const v of Object.values(m)) v.score = v.score / v.n;
-  const byType = {};
+  const byType: Record<string, Bucket> = {};
   for (const p of posts) {
     byType[p.type] ||= { score: 0, n: 0 };
     byType[p.type].score += eng(p);
@@ -64,12 +69,13 @@ export function accountMetrics(profile, posts) {
 
   return {
     followers,
-    postsAnalyzed: posts.length,
+    postsAnalyzed: allPosts.length,
+    hiddenLikes,
     avgLikes: Math.round(likes),
     avgComments: Math.round(comments),
-    avgViews: Math.round(avg(posts.map((p) => p.views).filter(Boolean))),
+    avgViews: Math.round(avg(allPosts.map((p) => p.views).filter(Boolean))),
     avgEngagement: Math.round(engagement),
-    engagementRate: followers ? round((engagement / followers) * 100, 2) : null,
+    engagementRate: followers && posts.length ? round((engagement / followers) * 100, 2) : null,
     postsPerWeek: perWeek,
     avgCaptionLength: Math.round(avg(posts.map((p) => (p.text || '').length))),
     bestDay: withDate.length >= 4 ? topKey(byDay)?.key : null,
@@ -84,9 +90,10 @@ export function rankPosts(posts, followersByHandle, limit = 12) {
   return posts
     .map((p) => {
       const f = followersByHandle[p.handle] || 0;
+      if (p.likesHidden) return { ...p, engagement: null, rate: null };
       return { ...p, engagement: eng(p), rate: f ? round((eng(p) / f) * 100, 3) : null };
     })
-    .sort((a, b) => (b.rate ?? 0) - (a.rate ?? 0) || b.engagement - a.engagement)
+    .sort((a, b) => (b.rate ?? -1) - (a.rate ?? -1) || (b.engagement ?? -1) - (a.engagement ?? -1))
     .slice(0, limit);
 }
 

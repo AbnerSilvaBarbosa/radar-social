@@ -30,7 +30,7 @@ export function normAd(x) {
 export const daysRunning = (ad, now = Date.now() / 1000) => (ad.start ? Math.max(0, Math.round((ad.end && !ad.active ? ad.end - ad.start : now - ad.start) / 86400)) : null);
 
 function tally(list) {
-  const c = {};
+  const c: Record<string, number> = {};
   for (const k of list.filter(Boolean)) c[k] = (c[k] || 0) + 1;
   return Object.entries(c).sort((a, b) => b[1] - a[1]).map(([name, count]) => ({ name, count }));
 }

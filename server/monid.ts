@@ -3,6 +3,8 @@ import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import type { EndpointResult } from '../shared/types.ts';
+import { Cancelled, bindKill, isCancelled, withSignal } from './cancel.js';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -22,11 +24,12 @@ function release() {
   waiting.shift()?.();
 }
 
-function exec(args, timeoutMs) {
+function exec(args: string[], timeoutMs: number): Promise<{ out: string; err: string }> {
   return new Promise((resolve, reject) => {
     const child = spawn(BIN, args, { env: { ...process.env, NO_COLOR: '1' } });
     let out = '';
     let err = '';
+    const unbind = bindKill(child, reject);
     const timer = setTimeout(() => {
       child.kill('SIGKILL');
       reject(new Error('timeout'));
@@ -34,11 +37,11 @@ function exec(args, timeoutMs) {
     child.stdout.on('data', (d) => (out += d));
     child.stderr.on('data', (d) => (err += d));
     child.on('error', (e) => {
-      clearTimeout(timer);
-      reject(e.code === 'ENOENT' ? new Error('CLI do Monid nao encontrado (npm i -g @monid-ai/cli)') : e);
+      clearTimeout(timer); unbind();
+      reject((e as any).code === 'ENOENT' ? new Error('CLI do Monid nao encontrado (npm i -g @monid-ai/cli)') : e);
     });
     child.on('close', () => {
-      clearTimeout(timer);
+      clearTimeout(timer); unbind();
       resolve({ out, err });
     });
   });
@@ -49,7 +52,7 @@ function exec(args, timeoutMs) {
  * @param {{provider:string, endpoint:string, body?:object, query?:object, waitSec?:number}} p
  * @returns {Promise<{ok:boolean, output?:any, cost:number, cached?:boolean, error?:string}>}
  */
-export async function runEndpoint({ provider, endpoint, body, query, waitSec = 120 }) {
+export async function runEndpoint({ provider, endpoint, body, query, waitSec = 120 }: { provider: string; endpoint: string; body?: object; query?: object; waitSec?: number }): Promise<EndpointResult> {
   const key = createHash('sha1').update(JSON.stringify([provider, endpoint, body, query])).digest('hex');
   const file = path.join(CACHE_DIR, `${key}.json`);
   try {
@@ -63,6 +66,7 @@ export async function runEndpoint({ provider, endpoint, body, query, waitSec = 1
 
   await slot();
   try {
+    if (isCancelled()) return { ok: false, cost: 0, error: 'cancelado' };
     const { out } = await exec(args, (waitSec + 30) * 1000);
     let json;
     try {
@@ -79,7 +83,7 @@ export async function runEndpoint({ provider, endpoint, body, query, waitSec = 1
     let output = json.output;
     if (output?.data?.download_link && /json/i.test(output.data.content_type || '')) {
       try {
-        const r = await fetch(output.data.download_link, { signal: AbortSignal.timeout(45000) });
+        const r = await fetch(output.data.download_link, { signal: withSignal(45000) });
         if (r.ok) output = await r.json();
       } catch { /* mantem o link se falhar */ }
     }
@@ -91,15 +95,15 @@ export async function runEndpoint({ provider, endpoint, body, query, waitSec = 1
     }
     return { ok: true, output, cost };
   } catch (e) {
-    return { ok: false, cost: 0, error: e.message };
+    return { ok: false, cost: 0, error: e instanceof Cancelled ? 'cancelado' : e.message };
   } finally {
     release();
   }
 }
 
 /** Tenta varios endpoints em ordem ate um devolver dado util. */
-export async function runWithFallback(options, isUseful) {
-  const errors = [];
+export async function runWithFallback(options: Parameters<typeof runEndpoint>[0][], isUseful: (o: any) => boolean): Promise<EndpointResult> {
+  const errors: string[] = [];
   let cost = 0;
   for (const opt of options) {
     const r = await runEndpoint(opt);

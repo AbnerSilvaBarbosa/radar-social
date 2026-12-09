@@ -10,13 +10,14 @@
 
 ![Bun](https://img.shields.io/badge/runtime-Bun-f9f1e1?logo=bun&logoColor=black)
 ![Elysia](https://img.shields.io/badge/API-Elysia-7a5af8)
-![Front](https://img.shields.io/badge/front-HTML%20%2B%20JS%20puro-2e90fa)
+![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178c6?logo=typescript&logoColor=white)
+![Vite](https://img.shields.io/badge/front-Vite-646cff?logo=vite&logoColor=white)
 ![IA](https://img.shields.io/badge/IA-Claude%20%C2%B7%20OpenAI%20%C2%B7%20Gemini%20%C2%B7%20local-ee46bc)
 ![Dados](https://img.shields.io/badge/dados-Monid-12b76a)
 ![Licença](https://img.shields.io/badge/licen%C3%A7a-MIT-lightgrey)
 ![Idioma](https://img.shields.io/badge/idioma-pt--BR-fdb022)
 
-[Funcionalidades](#-funcionalidades) · [Como funciona](#-como-funciona) · [Início rápido](#-início-rápido) · [Configuração](#-configuração) · [Custos](#-custos) · [API](#-api) · [Segurança](#-segurança-e-privacidade)
+[Funcionalidades](#-funcionalidades) · [Exemplo](#-exemplo-de-uso) · [Como funciona](#-como-funciona) · [Arquitetura](#-arquitetura) · [Início rápido](#-início-rápido) · [Configuração](#-configuração) · [Custos](#-custos) · [API](#-api) · [Segurança](#-segurança-e-privacidade)
 
 </div>
 
@@ -48,6 +49,8 @@ Os dados das redes vêm do [Monid](https://monid.ai), um catálogo de endpoints 
 - **Descobre concorrentes automaticamente**: gera termos de busca a partir do seu negócio, procura perfis no Instagram e a IA escolhe os melhores (diretos, indiretos e referências), explicando o porquê de cada um.
 - Você pode **indicar concorrentes que já conhece**, dizer **o que quer que a IA faça** (ex.: "quero vender mais pós-graduações") e escolher **quantos concorrentes** analisar.
 - Acompanhamento em tempo real de cada etapa, com custo acumulado.
+- **Cancelar a qualquer momento**: errou o @? O botão **Cancelar análise** interrompe na hora as consultas ao Monid e a chamada da IA que estavam rodando, descarta a análise (ela não vai para o histórico) e devolve você ao formulário com tudo preenchido.
+- **Falha rápida com @ errado**: se o seu perfil não existe ou não é público, a análise para em cerca de 20 segundos com uma mensagem clara, em vez de gastar tempo e saldo coletando dados de um perfil que não existe. Um concorrente digitado que não existe é ignorado, com aviso, e o resto segue.
 
 ### 👥 Concorrentes sob o seu controle
 
@@ -60,6 +63,7 @@ Os dados das redes vêm do [Monid](https://monid.ai), um catálogo de endpoints 
 
 - **Galeria** com Instagram, TikTok e Facebook, ordenada por **relevância** (engajamento relativo ao tamanho de cada conta), mais vistos, mais comentados, mais curtidos, mais compartilhados ou mais recentes.
 - Filtros por **perfil** (todos, só o seu, só concorrentes, um específico) e por **formato** (foto, vídeo, carrossel).
+- **Curtidas que o Instagram esconde**: para quem lê de fora, o Instagram devolve o valor falso `3` em posts recentes e em colaborações. O Radar reconhece isso, mostra **"–"** no lugar e deixa o post **fora das médias e do cálculo de engajamento** (comentários e visualizações continuam valendo), em vez de usar um número errado.
 - **Detalhe do post**: curtidas, comentários, views, engajamento, comparação com a **média do perfil**, posição entre os posts da conta, dia e hora de publicação (e se foi no melhor horário do perfil), legenda completa, hashtags e os **comentários mais curtidos**.
 
 ### 📊 Dashboard de posts
@@ -121,6 +125,20 @@ Conecte a **chave do Monid** e escolha a **IA** (ver [Configuração](#-configur
 
 ---
 
+## 🎬 Exemplo de uso
+
+Um teste real, feito com um perfil que não estava na base: **`@cobasi`**, modo **Profundo**, 2 concorrentes automáticos, com busca de donos e todas as plataformas.
+
+1. Em **Nova análise**, informar `cobasi`, o objetivo ("aumentar vendas online de ração e produtos pet") e marcar o histórico profundo.
+2. A tela de progresso lista cada etapa com o custo acumulado (34 etapas, **US$ 0,054** no total). Em qualquer momento dá para **Cancelar análise**.
+3. A IA entendeu o negócio (rede de pet shop com loja física, e-commerce, app e WhatsApp), buscou candidatos e escolheu `@nascimentoracoes` e `@petsuppliesplus`.
+4. O resultado trouxe, para cada perfil, seguidores, engajamento, 36 posts, vídeos do TikTok, páginas do Facebook, anúncios da Meta (40 ativos no `@cobasi`), nota do site (79 contra 65 e 35) e quadro societário quando o CNPJ foi encontrado.
+5. A IA gerou o resumo executivo, **8 ações priorizadas** e **6 ideias de conteúdo**. O destaque foi o gargalo de conversão: site sem Pixel da Meta, H1 e Open Graph, com 40 anúncios ativos mandando tráfego para ele.
+
+Dados que o provedor não tem não derrubam a análise. Neste teste, um concorrente sem anúncios, sem TikTok e sem página no Facebook, e uma busca do Reddit que devolveu 404, aparecem como etapas com aviso, e o relatório segue com o que existe.
+
+---
+
 ## 🔄 Como funciona
 
 ```mermaid
@@ -140,11 +158,69 @@ As chamadas ao Monid têm **cache de 6 horas** em disco e rodam com concorrênci
 
 ---
 
+## 🏗️ Arquitetura
+
+Duas partes pequenas, em **TypeScript** de ponta a ponta, que conversam por uma API REST:
+
+```mermaid
+flowchart TB
+    subgraph Web["web/  ·  Vite + TypeScript (sem framework)"]
+        APP["app.ts<br/>estado, rotas e eventos"] --> VIEWS["views.ts · charts.ts<br/>renderizadores puros (string → HTML/SVG)"]
+    end
+    subgraph Server["server/  ·  Bun + Elysia + TypeScript"]
+        API["index.ts<br/>rotas REST + arquivos do front"] --> JOBS["jobs.ts<br/>pipeline da análise"]
+        JOBS --> COL["collectors.ts · ads.ts · site.ts · owners.ts"]
+        JOBS --> AI["ai.ts<br/>Claude local · Anthropic · OpenAI-compatível"]
+        JOBS --> AN["analyze.ts<br/>métricas e insights (sem IA)"]
+        API --> MON["monitor.ts<br/>snapshots, diff e agendador"]
+        COL --> MONID["monid.ts<br/>CLI do Monid, cache e concorrência"]
+        JOBS -. "cancel.ts<br/>AbortController por análise" .-> MONID
+    end
+    APP -- "fetch /api" --> API
+    MONID --> EXT[("Monid · BrasilAPI")]
+    AI --> LLM[("Claude / API")]
+    JOBS --> DATA[("data/<br/>jobs · cache · monitores")]
+```
+
+**Camadas e responsabilidades**
+
+| Camada | Arquivos | Regra de ouro |
+|---|---|---|
+| **Rotas** | `server/index.ts` | Só valida a entrada e delega. Escuta em `127.0.0.1`; rotas de configuração só aceitam a própria máquina |
+| **Pipeline** | `server/jobs.ts` | Orquestra as etapas, guarda o progresso e o custo, e persiste o resultado em `data/jobs/` |
+| **Coletores** | `server/collectors.ts`, `ads.ts`, `site.ts`, `owners.ts`, `discover.ts` | Um por fonte. Devolvem dados normalizados e **nunca lançam**: erro vira `{ error }` |
+| **Acesso a dados** | `server/monid.ts` | Único ponto que fala com o Monid: cache em disco (6 h), no máximo 4 chamadas em paralelo, download de respostas grandes |
+| **Análise** | `server/analyze.ts` | Métricas e insights **determinísticos**, sem IA e sem custo |
+| **IA** | `server/ai.ts`, `settings.ts` | Interface única (`askJSON`) sobre os provedores; o resto do código não sabe qual IA está ligada |
+| **Monitoramento** | `server/monitor.ts` | Guarda snapshots, calcula o que mudou, gera alertas e resumo; um agendador no processo dispara as coletas |
+| **Cancelamento** | `server/cancel.ts` | Cada análise roda com um `AbortController` (via `AsyncLocalStorage`). Cancelar encerra os processos filhos e as requisições em andamento |
+| **Tipos** | `shared/types.ts` | Contrato único (`Post`, `Account`, `Job`…) usado pelo servidor e pelo front |
+| **Front** | `web/src/` | Estado simples em `app.ts`; `views.ts` e `charts.ts` só transformam dados em HTML/SVG, então rodam e são testados fora do navegador |
+
+**Fluxo de uma análise**
+
+1. `POST /api/jobs` cria a análise e a roda em segundo plano; o front acompanha por polling em `GET /api/jobs/:id`.
+2. O pipeline coleta o seu perfil primeiro. Se ele não existir, **falha rápido**.
+3. A IA entende o negócio e escolhe os concorrentes entre os candidatos encontrados.
+4. Concorrentes são coletados em paralelo (com o limite do `monid.ts`). Cada etapa é registrada com tempo e custo.
+5. `analyze.ts` calcula os números; a IA escreve as recomendações a partir deles.
+6. O resultado é salvo em `data/jobs/<id>.json`. O monitoramento, se ligado, repete a coleta e compara com o último snapshot.
+
+**Decisões de projeto**
+
+- **Números sem IA, texto com IA.** Toda métrica vem de código determinístico; a IA só interpreta. Assim os números são auditáveis.
+- **Dado ausente nunca vira zero.** Curtida escondida, perfil sem posts e métrica indisponível ficam fora das contas em vez de distorcer as médias.
+- **Fontes e IA trocáveis.** Trocar de provedor de dados é editar um coletor; trocar de IA é uma configuração.
+- **Sem framework e sem biblioteca de gráfico no front.** Os renderizadores são funções puras, e os gráficos são SVG escrito à mão.
+- **Tudo local.** Sem banco de dados: arquivos JSON em `data/`, fora do Git.
+
+---
+
 ## 🚀 Início rápido
 
 **Requisitos**
 
-- [Bun](https://bun.sh) 1.1 ou superior
+- [Bun](https://bun.sh) 1.1 ou superior (roda o servidor TypeScript direto, sem compilar)
 - Node.js (só para instalar o CLI do Monid)
 - Uma conta no [Monid](https://app.monid.ai) com saldo
 - Uma IA: o [Claude Code](https://claude.com/claude-code) instalado na sua máquina **ou** uma chave de API
@@ -157,8 +233,10 @@ cd radar-social
 
 npm i -g @monid-ai/cli     # CLI do Monid (uma vez)
 bun install
-bun run dev                # http://localhost:3000
+bun run start              # gera o front (Vite) e sobe em http://localhost:3000
 ```
+
+Para desenvolver com recarga automática, use dois terminais: `bun run dev` (API em `:3000`) e `bun run dev:web` (front com Vite em `:5173`, que encaminha `/api` para a API).
 
 **Primeiro uso**
 
@@ -239,7 +317,7 @@ A maioria dos endpoints usados é **gratuita** (com limite diário por workspace
 | CNPJ, quadro de sócios | [BrasilAPI](https://brasilapi.com.br) (dados públicos da Receita Federal) |
 | Sites | Leitura direta do HTML, feita pelo próprio Radar |
 
-Os endpoints exatos ficam em `server/collectors.js`, `server/ads.js` e `server/owners.js`. Trocar de provedor é editar um arquivo.
+Os endpoints exatos ficam em `server/collectors.ts`, `server/ads.ts` e `server/owners.ts`. Trocar de provedor é editar um arquivo.
 
 ---
 
@@ -251,6 +329,7 @@ O front é um consumidor da API REST do Elysia, então dá para automatizar tudo
 |---|---|
 | `POST /api/jobs` | Inicia uma análise (`me`, `competitors`, `objective`, `platforms`, `autoDiscover`, `owners`, `depth`, `maxCompetitors`) |
 | `GET /api/jobs` · `GET /api/jobs/:id` | Lista e lê análises (inclui progresso) |
+| `POST /api/jobs/:id/cancel` | Cancela uma análise ou atualização em andamento (devolve o custo gasto até ali) |
 | `POST /api/jobs/:id/competitors/:handle/(exclude\|restore)` | Remove ou restaura um concorrente |
 | `POST /api/jobs/:id/refresh` | Atualiza recomendações, com `replace` e `add` |
 | `POST /api/jobs/:id/owners/:handle` | Descobre dono e sócios (aceita `cnpj`) |
@@ -278,29 +357,46 @@ O front é um consumidor da API REST do Elysia, então dá para automatizar tudo
 
 ```
 radar-social/
-├── server/
-│   ├── index.js        # API em Elysia + agendador
-│   ├── jobs.js         # pipeline da análise, exclusão de concorrentes, refresh
-│   ├── collectors.js   # um coletor por plataforma (com fallback entre provedores)
-│   ├── monid.js        # execução dos endpoints do Monid, cache e concorrência
-│   ├── ai.js           # provedores de IA (Claude local, Anthropic, OpenAI-compatível)
-│   ├── analyze.js      # métricas e leituras automáticas
-│   ├── site.js         # nota e diagnóstico de sites
-│   ├── ads.js          # Biblioteca de Anúncios da Meta
-│   ├── owners.js       # CNPJ, sócios e perfis profissionais
-│   ├── monitor.js      # snapshots, diff, alertas e resumo
-│   ├── discover.js     # descoberta de concorrentes
-│   └── settings.js     # configurações e segredos locais
-├── public/             # front em HTML e JS puro (sem build)
-│   ├── index.html · style.css · app.js
-│   ├── views.js        # renderizadores (strings HTML puras)
-│   ├── charts.js       # gráficos em SVG
-│   └── util.js
-├── docs/               # logo e banner
-└── data/               # análises, cache, monitores e segredos (fora do Git)
+├── server/                 # API (Bun + Elysia, TypeScript)
+│   ├── index.ts            # rotas REST, arquivos do front e agendador
+│   ├── jobs.ts             # pipeline da análise, exclusão de concorrentes, refresh, cancelamento
+│   ├── collectors.ts       # um coletor por plataforma (com fallback entre provedores)
+│   ├── monid.ts            # execução dos endpoints do Monid, cache e concorrência
+│   ├── ai.ts               # provedores de IA (Claude local, Anthropic, OpenAI-compatível)
+│   ├── analyze.ts          # métricas e leituras automáticas
+│   ├── site.ts             # nota e diagnóstico de sites
+│   ├── ads.ts              # Biblioteca de Anúncios da Meta
+│   ├── owners.ts           # CNPJ, sócios e perfis profissionais
+│   ├── monitor.ts          # snapshots, diff, alertas e resumo
+│   ├── discover.ts         # descoberta de concorrentes
+│   ├── cancel.ts           # cancelamento cooperativo (AbortController)
+│   └── settings.ts         # configurações e segredos locais
+├── shared/types.ts         # tipos do domínio, usados pelo servidor e pelo front
+├── web/                    # front (Vite + TypeScript)
+│   ├── index.html
+│   ├── public/favicon.svg
+│   └── src/
+│       ├── app.ts          # estado, navegação e eventos
+│       ├── views.ts        # renderizadores (strings HTML puras)
+│       ├── charts.ts       # gráficos em SVG
+│       ├── util.ts
+│       └── style.css
+├── tests/                  # testes automáticos (bun test)
+├── docs/                   # logo e banner
+├── dist/                   # front compilado (gerado, fora do Git)
+└── data/                   # análises, cache, monitores e segredos (fora do Git)
 ```
 
-Decisões de projeto: **sem etapa de build** no front, **sem bibliotecas de gráfico**, renderizadores puros que podem ser testados fora do navegador, e a IA e as fontes de dados **trocáveis**.
+## 🧪 Scripts e testes
+
+| Comando | O que faz |
+|---|---|
+| `bun run start` | Compila o front e sobe tudo em `http://localhost:3000` |
+| `bun run dev` | API com recarga automática |
+| `bun run dev:web` | Front com Vite (recarga instantânea), encaminhando `/api` |
+| `bun run typecheck` | Verifica os tipos de servidor e front (`tsc --noEmit`) |
+| `bun test` | Testes das regras de negócio: curtidas escondidas, métricas, ranking, CNPJ, cancelamento |
+| `bun run build` | Só gera o front em `dist/` |
 
 ---
 
@@ -313,6 +409,9 @@ Decisões de projeto: **sem etapa de build** no front, **sem bibliotecas de grá
 - Nem todo concorrente tem presença em todas as plataformas (TikTok, Facebook, anúncios).
 - O **monitoramento agendado só roda com o servidor ligado**. Para rodar sempre, hospede o servidor (e proteja o acesso).
 - A busca de anúncios cobre o **Brasil** e traz até 30 anúncios por página.
+- **Curtidas de posts recentes e de colaborações** podem não estar disponíveis (o Instagram esconde de quem lê de fora); esses posts ficam de fora das médias.
+- **Comentários e visualizações** vêm da leitura pública e podem diferir do painel do Instagram: os comentários podem incluir respostas, e as visualizações são as reproduções (que contam repetições).
+- **Cancelar** interrompe o que está em andamento, mas uma consulta que o Monid já recebeu pode ser cobrada (frações de centavo). Coletas do monitoramento e buscas de sócios não são canceláveis.
 
 ---
 
@@ -333,7 +432,9 @@ Issues e pull requests são bem-vindos. Para desenvolver:
 
 ```bash
 bun install
-bun run dev      # recarrega ao salvar
+bun run dev          # API com recarga automática
+bun run dev:web      # front com Vite
+bun run typecheck && bun test
 ```
 
 Antes de abrir um PR, confira que **nenhuma chave, análise ou dado pessoal** entrou no commit (`git status` não deve listar nada de `data/` nem `.env`).

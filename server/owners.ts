@@ -186,8 +186,8 @@ async function linkedinFor(name, companyHint, quick = false) {
 }
 
 // ---------- Orquestracao ----------
-export async function buildOwner(acc, { cnpj: manual, quick = false } = {}) {
-  const out = { status: 'done', at: new Date().toISOString(), cost: 0, notes: [] };
+export async function buildOwner(acc, { cnpj: manual, quick = false }: { cnpj?: string; quick?: boolean } = {}) {
+  const out: Record<string, any> = { status: 'done', at: new Date().toISOString(), cost: 0, notes: [] };
   let found = null;
   if (manual) {
     if (!validCnpj(manual)) throw new Error('Esse CNPJ não é válido (dígitos verificadores não conferem).');

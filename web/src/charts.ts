@@ -6,7 +6,7 @@ export const ME_COLOR = '#6941c6';
 export const METRICS = { rate: 'Engajamento relativo (%)', likes: 'Curtidas', comments: 'Comentários', views: 'Visualizações' };
 
 const DAYS = ['seg', 'ter', 'qua', 'qui', 'sex', 'sáb', 'dom'];
-const PERIODS = [['Madrugada', '0–6h', 0, 6], ['Manhã', '6–12h', 6, 12], ['Tarde', '12–18h', 12, 18], ['Noite', '18–24h', 18, 24]];
+const PERIODS: [string, string, number, number][] = [['Madrugada', '0–6h', 0, 6], ['Manhã', '6–12h', 6, 12], ['Tarde', '12–18h', 12, 18], ['Noite', '18–24h', 18, 24]];
 const TZ = 'America/Sao_Paulo';
 const WEEK = 7 * 86400000;
 
@@ -18,6 +18,7 @@ const mean = (a) => (a.length ? a.reduce((s, x) => s + x, 0) / a.length : 0);
 const median = (a) => { const s = [...a].sort((x, y) => x - y); const m = Math.floor(s.length / 2); return s.length ? (s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2) : null; };
 
 export function valueOf(p, base, key) {
+  if (p.likesHidden && (key === 'rate' || key === 'likes')) return null;
   if (key === 'rate') return base ? (eng(p) / base) * 100 : null;
   if (key === 'views') return p.views > 0 ? p.views : null;
   return p[key] ?? 0;
@@ -178,7 +179,7 @@ export function heatmaps({ entries }, key) {
 
 // ---------- 7. Formatos ----------
 export function formatBars({ entries }) {
-  const rows = {};
+  const rows: Record<string, { all: number[]; mine: number[] }> = {};
   for (const e of entries) {
     if (!e.avg) continue;
     for (const { p, v } of e.vals) {
@@ -257,6 +258,6 @@ export function drillPosts(job, pf, kind, val) {
     rows = d.entries.filter((e) => scope === 'all' || e.me).flatMap((e) => e.vals.filter((x) => { if (!x.p.postedAt) return false; const t = localDH(x.p.postedAt); return t.d === dd && t.h >= lo && t.h < hi; }).map((x) => ({ ...x, e })));
     title = `${DAYS[dd]} · ${pn.toLowerCase()} (${pr})`; sub = scope === 'all' ? 'Posts de todos os perfis nessa janela.' : 'Seus posts nessa janela.';
   }
-  const posts = rows.sort((a, b) => b.v - a.v).map(({ p, e }) => ({ ...p, rate: e.base ? +((eng(p) / e.base) * 100).toFixed(3) : null }));
+  const posts = rows.sort((a, b) => b.v - a.v).map(({ p, e }) => ({ ...p, rate: e.base && !p.likesHidden ? +((eng(p) / e.base) * 100).toFixed(3) : null }));
   return { title, sub, posts: posts.slice(0, 48) };
 }

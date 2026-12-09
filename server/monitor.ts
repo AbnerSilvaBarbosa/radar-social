@@ -31,14 +31,14 @@ function accSnap(a) {
     siteScore: a.site && !a.site.error ? a.site.score : null,
     adsActive: a.ads?.summary?.active ?? null, adsTotal: a.ads?.summary?.total ?? null,
     activeAdIds: (a.ads?.list || []).filter((x) => x.active).map((x) => x.id),
-    posts: (a.instagram?.posts || []).slice(0, 40).map((p) => ({ id: p.id, url: p.url, likes: p.likes, comments: p.comments, views: p.views, postedAt: p.postedAt, type: p.type, text: (p.text || '').slice(0, 140), thumb: p.thumb })),
+    posts: (a.instagram?.posts || []).slice(0, 40).map((p) => ({ id: p.id, url: p.url, likes: p.likes, likesHidden: !!p.likesHidden, comments: p.comments, views: p.views, postedAt: p.postedAt, type: p.type, text: (p.text || '').slice(0, 140), thumb: p.thumb })),
   };
 }
 const snapshotFromJob = (job) => ({ at: job.createdAt, baseline: true, accounts: [job.result.me, ...activeComps(job)].map(accSnap) });
 
 // ---------- diff ----------
 function diffAccount(p, c, fresh) {
-  const d = { handle: c.handle, role: c.role, name: c.name, followers: c.followers };
+  const d: Record<string, any> = { handle: c.handle, role: c.role, name: c.name, followers: c.followers };
   if (p?.followers != null && c.followers != null) {
     d.followersDelta = c.followers - p.followers;
     d.followersPct = p.followers ? +(((c.followers - p.followers) / p.followers) * 100).toFixed(2) : null;
@@ -46,7 +46,7 @@ function diffAccount(p, c, fresh) {
   const prevIds = new Set((p?.posts || []).map((x) => x.id));
   const avgEng = (p?.avgLikes || 0) + (p?.avgComments || 0);
   d.newPosts = p?.posts?.length
-    ? c.posts.filter((x) => !prevIds.has(x.id)).map((x) => ({ ...x, engagement: x.likes + x.comments, rate: c.followers ? +(((x.likes + x.comments) / c.followers) * 100).toFixed(3) : null, viral: avgEng > 0 && x.likes + x.comments >= avgEng * 2 }))
+    ? c.posts.filter((x) => !prevIds.has(x.id)).map((x) => x.likesHidden ? { ...x, engagement: null, rate: null, viral: false } : ({ ...x, engagement: x.likes + x.comments, rate: c.followers ? +(((x.likes + x.comments) / c.followers) * 100).toFixed(3) : null, viral: avgEng > 0 && x.likes + x.comments >= avgEng * 2 }))
     : [];
   for (const k of ['engagementRate', 'postsPerWeek', 'siteScore', 'adsActive']) {
     if (p?.[k] != null && c[k] != null && p[k] !== c[k]) d[k] = { from: p[k], to: c[k] };

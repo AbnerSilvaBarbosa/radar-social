@@ -1,10 +1,16 @@
 import * as V from './views.js';
+import type { Job } from '../../shared/types';
 
-const $ = (s, r = document) => r.querySelector(s);
+const $ = (s: string, r: ParentNode = document): any => r.querySelector(s);
 const TITLES = { ads: 'Anúncios', monitor: 'Monitoramento', settings: 'Configurações', new: 'Nova análise', running: 'Analisando…', overview: 'Visão geral', profile: 'Seu perfil', competitors: 'Concorrentes', posts: 'Posts', sites: 'Sites', market: 'Mercado', ia: 'Recomendações da IA' };
 const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-const state = {
+interface State {
+  view: string; job: Job | null; history: any[]; balance: number | null; timer: any; lastKey: string;
+  draft: Record<string, any>; settings: any; sdraft: Record<string, any>; sui: Record<string, any>;
+  af: Record<string, any>; monitor: any; mui: Record<string, any>; pf: Record<string, any>;
+}
+const state: State = {
   view: 'new', job: null, history: [], balance: null, timer: null, lastKey: '',
   draft: { competitors: [], maxCompetitors: 4, autoDiscover: true },
   settings: null, sdraft: {}, sui: {}, af: { who: '', sort: 'long', status: 'active' }, monitor: null, mui: { metric: 'followers' },
@@ -15,7 +21,7 @@ const store = {
   get: (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
   set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
 };
-const api = async (url, opts) => {
+const api = async (url: string, opts?: { method?: string; body?: any }): Promise<any> => {
   const r = await fetch(url, opts && { ...opts, headers: { 'content-type': 'application/json' }, body: opts.body && JSON.stringify(opts.body) });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.error || j.summary || `Erro ${r.status}`);
@@ -36,7 +42,7 @@ function render() {
   state.lastKey = key;
 
   $('#title').textContent = TITLES[v] || '';
-  document.querySelectorAll('.nav [data-view]').forEach((b) => {
+  document.querySelectorAll<HTMLButtonElement>('.nav [data-view]').forEach((b) => {
     b.classList.toggle('on', b.dataset.view === v);
     if (b.dataset.view !== 'new' && b.dataset.view !== 'settings') b.disabled = !done;
     if (b.dataset.view === 'settings') b.classList.toggle('alert', !!state.settings && (!state.settings.monid.authenticated || !state.settings.ai.ready));
@@ -62,7 +68,7 @@ function render() {
     root.classList.remove('enter'); void root.offsetWidth; root.classList.add('enter');
     root._t = setTimeout(() => root.classList.add('still'), 1500);
   }
-  const me = job?.result?.me || job?.partial?.me;
+  const me = job?.result?.me || (job as any)?.partial?.me;
   const whoKey = me ? me.handle : '';
   if ($('#who-n').dataset.k !== whoKey) {
     $('#who-n').dataset.k = whoKey;
@@ -145,7 +151,15 @@ async function open(id, { poll = false } = {}) {
     state.timer = setTimeout(() => open(id, { poll: true }), 2200);
     return;
   }
-  if (job.status === 'error') { state.view = 'new'; render(); toast(`A análise falhou: ${job.error}`); return; }
+  if (job.status === 'error') {
+    state.job = null; state.view = 'new'; history.replaceState(null, '', location.pathname);
+    render();
+    const msg = $('#msg'); if (msg) msg.textContent = job.error;
+    $('#me')?.focus();
+    toast(job.error);
+    return;
+  }
+  if (job.status === 'cancelled') { state.job = null; state.view = 'new'; render(); return; }
   if (state.view === 'running' || state.view === 'new') state.view = 'overview';
   if (job.refreshError) toast(`A atualização falhou: ${job.refreshError}`);
   if ((job.result?.competitors || []).some((c) => c.owner?.status === 'running')) pollOwners();
@@ -158,10 +172,10 @@ function captureSettingsDraft() {
   if ($('#s-model')) d.model = $('#s-model').value;
   if ($('#s-base')) d.baseUrl = $('#s-base').value;
 }
-async function loadSettings(force) {
-  try { state.settings = await api('/api/settings'); } catch (e) { if (force) toast(e.message); }
+async function loadSettings(force?: boolean) {
+  try { state.settings = await api('/api/settings'); } catch (e: any) { if (force) toast(e.message); }
   if (state.view === 'settings' || state.view === 'new') render();
-  else document.querySelectorAll('.nav [data-view="settings"]').forEach((b) => b.classList.toggle('alert', !!state.settings && (!state.settings.monid.authenticated || !state.settings.ai.ready)));
+  else document.querySelectorAll<HTMLElement>('.nav [data-view="settings"]').forEach((b) => b.classList.toggle('alert', !!state.settings && (!state.settings.monid.authenticated || !state.settings.ai.ready)));
 }
 const sfeedback = (key, ok, text) => { state.sui[key] = { ok, text }; render(); };
 
@@ -172,7 +186,7 @@ function captureDraft() {
   d.objective = $('#objective').value;
   d.autoDiscover = $('#auto').checked;
   d.owners = $('#owners').checked;
-  d.platforms = [...document.querySelectorAll('.plats input:checked')].map((i) => i.value);
+  d.platforms = [...document.querySelectorAll<HTMLInputElement>('.plats input:checked')].map((i) => i.value);
 }
 
 async function start() {
@@ -187,15 +201,34 @@ async function start() {
     const j = await api('/api/jobs', { method: 'POST', body: { me, objective: d.objective, competitors: d.competitors, autoDiscover: d.autoDiscover !== false, owners: d.owners !== false, depth: d.depth || 'quick', maxCompetitors: d.maxCompetitors, platforms: d.platforms } });
     state.view = 'running'; state.job = null;
     open(j.id);
-  } catch (e) { msg.textContent = e.message; $('#go').disabled = false; }
+  } catch (e: any) { msg.textContent = e.message; $('#go').disabled = false; }
 }
 
 function toast(t) {
   const el = document.createElement('div');
   el.className = 'toast'; el.textContent = t;
   document.body.append(el);
-  setTimeout(() => el.classList.add('out'), 4200);
-  setTimeout(() => el.remove(), 4600);
+  const ms = 4200 + Math.min(t.length, 200) * 40; // mensagens longas ficam mais tempo
+  setTimeout(() => el.classList.add('out'), ms);
+  setTimeout(() => el.remove(), ms + 400);
+}
+
+async function cancelRun() {
+  const id = state.job?.id;
+  if (!id) return;
+  const isRefresh = !!state.job.result;
+  clearTimeout(state.timer);
+  const btn = $('[data-act="cancel-job"]');
+  if (btn) { btn.disabled = true; btn.textContent = 'Cancelando…'; }
+  try {
+    const r = await api(`/api/jobs/${id}/cancel`, { method: 'POST', body: {} });
+    toast(`${isRefresh ? 'Atualização' : 'Análise'} cancelada. Gasto até aqui: US$ ${r.cost.toFixed(4)}.`);
+    if (isRefresh) { state.view = 'overview'; await open(id); }
+    else { state.job = null; state.view = 'new'; history.replaceState(null, '', location.pathname); loadBalance(); render(); $('#me')?.focus(); }
+  } catch (e: any) {
+    toast(e.message);
+    open(id, { poll: true }); // ja terminou ou algo deu errado: volta a acompanhar
+  }
 }
 
 // ---------- formulario (atualizacoes pontuais, sem refazer a tela) ----------
@@ -233,7 +266,7 @@ function openPost(arg) {
   document.body.classList.add('noscroll');
   $('.modal .x')?.focus();
 }
-function closeModal(instant) {
+function closeModal(instant?: boolean) {
   const m = $('.modal-back');
   if (!m) return;
   document.body.classList.remove('noscroll');
@@ -247,7 +280,7 @@ async function loadComments(arg) {
   box.innerHTML = '<div class="cm-load"><i class="spin"></i> Buscando comentários…</div>';
   try {
     box.innerHTML = V.commentsList(await api(`/api/post-comments?platform=${platform}&url=${encodeURIComponent(rest.join('|'))}`));
-  } catch (e) { box.innerHTML = `<div class="empty">${V.esc(e.message)}</div>`; }
+  } catch (e: any) { box.innerHTML = `<div class="empty">${V.esc(e.message)}</div>`; }
 }
 
 // ---------- concorrentes ----------
@@ -257,7 +290,7 @@ async function setExcluded(handle, on) {
     state.job = await api(`/api/jobs/${state.job.id}`);
     render();
     toast(on ? `@${handle} foi removido dos concorrentes. Dá para restaurar abaixo.` : `@${handle} voltou para os concorrentes.`);
-  } catch (e) { toast(e.message); }
+  } catch (e: any) { toast(e.message); }
 }
 async function refresh(body) {
   try {
@@ -267,7 +300,7 @@ async function refresh(body) {
     state.job = { ...state.job, status: 'running', steps: [], cost: state.job.cost };
     render();
     open(id, { poll: true });
-  } catch (e) { toast(e.message); }
+  } catch (e: any) { toast(e.message); }
 }
 
 // ---------- donos/socios: atualiza so o bloco, sem refazer a tela ----------
@@ -278,7 +311,7 @@ function paintOwners() {
     const el = document.querySelector(`.owner[data-h="${CSS.escape(c.handle)}"]`);
     if (!el) return;
     const html = V.ownerBlock(c);
-    if (el._h !== html) { el._h = html; el.outerHTML = html; const n = document.querySelector(`.owner[data-h="${CSS.escape(c.handle)}"]`); if (n) n._h = html; }
+    if ((el as any)._h !== html) { (el as any)._h = html; el.outerHTML = html; const n = document.querySelector(`.owner[data-h="${CSS.escape(c.handle)}"]`); if (n) (n as any)._h = html; }
   });
 }
 function pollOwners() {
@@ -290,13 +323,13 @@ function pollOwners() {
     else loadBalance();
   }, 2500);
 }
-async function startOwner(handle, cnpj) {
+async function startOwner(handle: string, cnpj?: string) {
   const c = state.job.result.competitors.find((x) => x.handle === handle);
   try {
     await api(`/api/jobs/${state.job.id}/owners/${encodeURIComponent(handle)}`, { method: 'POST', body: cnpj ? { cnpj } : {} });
     c.owner = { status: 'running' };
     paintOwners(); pollOwners();
-  } catch (e) { toast(e.message); }
+  } catch (e: any) { toast(e.message); }
 }
 
 // ---------- monitoramento ----------
@@ -312,7 +345,7 @@ function paintMonitor() {
 }
 async function loadMonitor() {
   state.monitor = null; render();
-  try { state.monitor = await api(`/api/jobs/${state.job.id}/monitor`); } catch (e) { toast(e.message); return; }
+  try { state.monitor = await api(`/api/jobs/${state.job.id}/monitor`); } catch (e: any) { toast(e.message); return; }
   paintMonitor(); pollMonitor();
 }
 function pollMonitor() {
@@ -325,13 +358,13 @@ function pollMonitor() {
   }, 3000);
 }
 async function monUpdate(body) {
-  try { state.monitor = await api(`/api/jobs/${state.job.id}/monitor`, { method: 'POST', body }); paintMonitor(); } catch (e) { toast(e.message); }
+  try { state.monitor = await api(`/api/jobs/${state.job.id}/monitor`, { method: 'POST', body }); paintMonitor(); } catch (e: any) { toast(e.message); }
 }
 async function monRun() {
   try {
     await api(`/api/jobs/${state.job.id}/monitor/run`, { method: 'POST', body: {} });
     state.monitor = { ...state.monitor, running: true }; paintMonitor(); pollMonitor();
-  } catch (e) { toast(e.message); }
+  } catch (e: any) { toast(e.message); }
 }
 
 // ---------- configuracoes: acoes ----------
@@ -347,11 +380,11 @@ async function saveAiSettings() {
     state.settings = await api('/api/settings/ai', { method: 'POST', body });
     state.sdraft = {};
     sfeedback('aiMsg', true, 'IA salva. Clique em "Testar conexão" para confirmar.');
-  } catch (e) { sfeedback('aiMsg', false, e.message); }
+  } catch (e: any) { sfeedback('aiMsg', false, e.message); }
 }
 async function testAiSettings() {
   state.sui.test = { running: true }; render();
-  try { state.sui.test = await api('/api/settings/ai/test', { method: 'POST', body: {} }); } catch (e) { state.sui.test = { ok: false, error: e.message }; }
+  try { state.sui.test = await api('/api/settings/ai/test', { method: 'POST', body: {} }); } catch (e: any) { state.sui.test = { ok: false, error: e.message }; }
   render();
 }
 async function saveMonidSettings() {
@@ -361,26 +394,27 @@ async function saveMonidSettings() {
     state.settings = await api('/api/settings/monid', { method: 'POST', body: { apiKey: key } });
     state.balance = state.settings.monid.balance;
     sfeedback('monidMsg', true, 'Chave salva e validada.');
-  } catch (e) { sfeedback('monidMsg', false, e.message); }
+  } catch (e: any) { sfeedback('monidMsg', false, e.message); }
 }
 async function claudeLogin() {
-  try { await api('/api/settings/claude-login', { method: 'POST', body: {} }); toast('Abrindo o login da Anthropic no navegador. Depois clique em "Já conectei, verificar".'); } catch (e) { toast(e.message); }
+  try { await api('/api/settings/claude-login', { method: 'POST', body: {} }); toast('Abrindo o login da Anthropic no navegador. Depois clique em "Já conectei, verificar".'); } catch (e: any) { toast(e.message); }
 }
-document.addEventListener('input', (e) => { const k = e.target.dataset?.s; if (k) state.sdraft[k] = e.target.value; });
+document.addEventListener('input', (e) => { const tg = e.target as HTMLInputElement; const k = tg.dataset?.s; if (k) state.sdraft[k] = tg.value; });
 
 // ---------- eventos ----------
 document.addEventListener('click', (e) => {
-  const kebab = e.target.closest('[data-menu]');
-  document.querySelectorAll('.menu-wrap.open').forEach((m) => { if (!kebab || m !== kebab.parentNode) m.classList.remove('open'); });
-  if (kebab) { e.stopPropagation(); kebab.parentNode.classList.toggle('open'); return; }
+  const tg = e.target as HTMLElement;
+  const kebab = tg.closest<HTMLElement>('[data-menu]');
+  document.querySelectorAll<HTMLElement>('.menu-wrap.open').forEach((m) => { if (!kebab || m !== kebab.parentNode) m.classList.remove('open'); });
+  if (kebab) { e.stopPropagation(); (kebab.parentNode as HTMLElement).classList.toggle('open'); return; }
 
-  const nav = e.target.closest('.nav [data-view]');
+  const nav = tg.closest<HTMLButtonElement>('.nav [data-view]');
   if (nav && !nav.disabled) { state.view = nav.dataset.view; render(); scrollTo({ top: 0 }); if (state.view === 'settings') loadSettings(); if (state.view === 'monitor') loadMonitor(); return; }
 
-  const bv = e.target.closest('[data-view]:not(.nav button)');
+  const bv = tg.closest<HTMLElement>('[data-view]:not(.nav button)');
   if (bv) { state.view = bv.dataset.view; render(); scrollTo({ top: 0 }); if (state.view === 'settings') loadSettings(); return; }
 
-  const a = e.target.closest('[data-act]');
+  const a = tg.closest<HTMLElement>('[data-act]');
   if (!a || a.matches('input, select')) return;
   if (a.tagName === 'A' && a.getAttribute('href') === '#') e.preventDefault();
   const arg = a.dataset.arg;
@@ -389,17 +423,18 @@ document.addEventListener('click', (e) => {
     case 'view': state.view = arg; render(); scrollTo({ top: 0 }); break;
     case 'add-comp': addComp(); break;
     case 'rm-comp': state.draft.competitors.splice(+arg, 1); paintChips(); break;
-    case 'max': state.draft.maxCompetitors = +arg; document.querySelectorAll('.seg button').forEach((b) => b.classList.toggle('on', b.dataset.arg === arg)); break;
+    case 'max': state.draft.maxCompetitors = +arg; document.querySelectorAll<HTMLElement>('.seg button').forEach((b) => b.classList.toggle('on', b.dataset.arg === arg)); break;
     case 'ptab': state.pf.tab = arg; state.pf.type = ''; $('#posts-top').innerHTML = V.postsControls(state.job, state.pf); paintPostsBody(); break;
     case 'pmode': state.pf.mode = arg; $('#posts-top').innerHTML = V.postsControls(state.job, state.pf); paintPostsBody(); break;
     case 'posts-of': state.view = 'posts'; state.pf = { ...state.pf, mode: 'gallery', tab: 'instagram', who: arg, type: '' }; render(); scrollTo({ top: 0 }); break;
     case 'post': openPost(arg); break;
     case 'drill': openDrill(arg); break;
-    case 'close-modal': if (e.target === a || a.classList.contains('x')) closeModal(); break;
+    case 'close-modal': if (tg === a || a.classList.contains('x')) closeModal(); break;
     case 'load-comments': loadComments(arg); break;
-    case 'depth': state.draft.depth = arg; document.querySelectorAll('.depth button').forEach((b) => b.classList.toggle('on', b.dataset.arg === arg)); $('#depth-hint').textContent = arg === 'deep' ? '36 posts por perfil (mais tendência e histórico), cerca de US$ 0,01 por perfil.' : '12 posts por perfil, sem custo. Dá para começar assim.'; break;
+    case 'depth': state.draft.depth = arg; document.querySelectorAll<HTMLElement>('.depth button').forEach((b) => b.classList.toggle('on', b.dataset.arg === arg)); $('#depth-hint').textContent = arg === 'deep' ? '36 posts por perfil (mais tendência e histórico), cerca de US$ 0,01 por perfil.' : '12 posts por perfil, sem custo. Dá para começar assim.'; break;
     case 'smode': captureSettingsDraft(); state.sdraft.mode = arg; state.sui.test = null; state.sui.aiMsg = null; render(); break;
     case 'mon-run': monRun(); break;
+    case 'cancel-job': cancelRun(); break;
     case 'sprov': captureSettingsDraft(); state.sdraft = { provider: arg }; state.sui.test = null; state.sui.aiMsg = null; render(); break;
     case 'save-ai': saveAiSettings(); break;
     case 'test-ai': testAiSettings(); break;
@@ -418,23 +453,24 @@ document.addEventListener('click', (e) => {
   }
   if (a.closest('.menu-wrap')) a.closest('.menu-wrap').classList.remove('open');
 });
-document.addEventListener('click', (e) => { if (e.target.closest('#go')) start(); });
+document.addEventListener('click', (e) => { if ((e.target as HTMLElement).closest('#go')) start(); });
 
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Enter' && e.target.id === 'comp') { e.preventDefault(); addComp(); }
-  if (e.key === 'Enter' && e.target.id === 'me') { e.preventDefault(); start(); }
-  if (e.key === 'Enter' && e.target.id === 'add-comp') { e.preventDefault(); const h = cleanH(e.target.value); if (h) refresh({ add: [h], replace: false }); }
-  if ((e.key === 'Enter' || e.key === ' ') && e.target.matches?.('[role="button"][data-act]')) { e.preventDefault(); e.target.click(); }
-  if (e.key === 'Escape') { closeModal(); document.querySelectorAll('.menu-wrap.open').forEach((m) => m.classList.remove('open')); }
+  const tg = e.target as HTMLInputElement;
+  if (e.key === 'Enter' && tg.id === 'comp') { e.preventDefault(); addComp(); }
+  if (e.key === 'Enter' && tg.id === 'me') { e.preventDefault(); start(); }
+  if (e.key === 'Enter' && tg.id === 'add-comp') { e.preventDefault(); const h = cleanH(tg.value); if (h) refresh({ add: [h], replace: false }); }
+  if ((e.key === 'Enter' || e.key === ' ') && tg.matches?.('[role="button"][data-act]')) { e.preventDefault(); tg.click(); }
+  if (e.key === 'Escape') { closeModal(); document.querySelectorAll<HTMLElement>('.menu-wrap.open').forEach((m) => m.classList.remove('open')); }
 });
 
 document.addEventListener('change', (e) => {
-  const t = e.target;
+  const t = e.target as HTMLInputElement;
   if (t.dataset?.act === 'done') {
     const id = state.job.id, set = new Set(store.get(`radar-done-${id}`, []));
     t.checked ? set.add(+t.dataset.arg) : set.delete(+t.dataset.arg);
     store.set(`radar-done-${id}`, [...set]);
-    t.closest('.act').classList.toggle('done', t.checked);
+    (t.closest('.act') as HTMLElement).classList.toggle('done', t.checked);
   }
   if (t.dataset?.fa) { state.af[t.dataset.fa] = t.value; $('#ads-body').innerHTML = V.adsBody(state.job, state.af); }
   if (t.dataset?.act === 'mon-toggle') monUpdate({ enabled: t.checked });
@@ -449,12 +485,12 @@ document.addEventListener('change', (e) => {
 });
 
 document.addEventListener('error', (e) => {
-  const t = e.target;
+  const t = e.target as HTMLImageElement;
   if (t.tagName === 'IMG' && t.dataset.ini) t.replaceWith(Object.assign(document.createElement('b'), { textContent: t.dataset.ini }));
 }, true);
 
 // ---------- graficos: hover no ponto mais proximo, clique abre o post ----------
-let hot = null;
+let hot: HTMLElement | null = null;
 const tipOf = (el) => el.closest('.chart-wrap')?.querySelector('.tip');
 function clearHot() {
   if (!hot) return;
@@ -477,7 +513,7 @@ function showTip(pt) {
   tip.style.left = `${left}px`; tip.style.top = `${top}px`;
 }
 document.addEventListener('pointermove', (e) => {
-  const svg = e.target.closest?.('svg.chart:not(.scatter)');
+  const svg = (e.target as Element).closest?.<SVGSVGElement>('svg.chart:not(.scatter)');
   if (!svg) { clearHot(); return; }
   let best = null, bd = 38;
   svg.querySelectorAll('.pt').forEach((el) => {
@@ -493,7 +529,7 @@ document.addEventListener('pointermove', (e) => {
   showTip(best);
 });
 document.addEventListener('click', (e) => {
-  if (hot && e.target.closest?.('svg.chart') && hot.dataset.pa) openPost(hot.dataset.pa);
+  if (hot && (e.target as Element).closest?.('svg.chart') && hot.dataset.pa) openPost(hot.dataset.pa);
 });
 // listas por tras de barras, formatos, celulas do mapa de calor e bolhas
 function openDrill(arg) {

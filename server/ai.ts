@@ -5,6 +5,7 @@ import { mkdir } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { getAiConfig } from './settings.js';
+import { Cancelled, bindKill, isCancelled, withSignal } from './cancel.js';
 
 const CLAUDE_BIN = process.env.CLAUDE_BIN || 'claude';
 const CWD = path.join(os.tmpdir(), 'radar-social-ai');
@@ -17,6 +18,7 @@ function viaCli(cfg, system, prompt, timeoutMs) {
     const child = spawn(CLAUDE_BIN, args, { cwd: CWD, env: { ...process.env, NO_COLOR: '1' } });
     let out = '';
     let err = '';
+    const unbind = bindKill(child, reject);
     const timer = setTimeout(() => {
       child.kill('SIGKILL');
       reject(new Error('IA demorou demais'));
@@ -25,10 +27,10 @@ function viaCli(cfg, system, prompt, timeoutMs) {
     child.stderr.on('data', (d) => (err += d));
     child.on('error', (e) => {
       clearTimeout(timer);
-      reject(new Error(e.code === 'ENOENT' ? 'CLI do Claude nao encontrado (defina ANTHROPIC_API_KEY ou instale o claude)' : e.message));
+      reject(new Error((e as any).code === 'ENOENT' ? 'CLI do Claude nao encontrado (defina ANTHROPIC_API_KEY ou instale o claude)' : e.message));
     });
     child.on('close', (code) => {
-      clearTimeout(timer);
+      clearTimeout(timer); unbind();
       if (code !== 0 && !out.trim()) reject(new Error(`claude saiu com ${code}: ${err.slice(0, 200)}`));
       else resolve(out);
     });
@@ -39,7 +41,7 @@ function viaCli(cfg, system, prompt, timeoutMs) {
 async function viaAnthropic(cfg, system, prompt, timeoutMs) {
   const res = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',
-    signal: AbortSignal.timeout(timeoutMs),
+    signal: withSignal(timeoutMs),
     headers: { 'content-type': 'application/json', 'x-api-key': cfg.apiKey, 'anthropic-version': '2023-06-01' },
     body: JSON.stringify({ model: cfg.model || 'claude-sonnet-5-5', max_tokens: 8000, system, messages: [{ role: 'user', content: prompt }] }),
   });
@@ -52,7 +54,7 @@ async function viaAnthropic(cfg, system, prompt, timeoutMs) {
 async function viaOpenAI(cfg, system, prompt, timeoutMs) {
   const res = await fetch(`${cfg.baseUrl.replace(/\/$/, '')}/chat/completions`, {
     method: 'POST',
-    signal: AbortSignal.timeout(timeoutMs),
+    signal: withSignal(timeoutMs),
     headers: { 'content-type': 'application/json', ...(cfg.apiKey ? { authorization: `Bearer ${cfg.apiKey}` } : {}) },
     body: JSON.stringify({ model: cfg.model, messages: [{ role: 'system', content: system }, { role: 'user', content: prompt }] }),
   });
@@ -80,6 +82,7 @@ export async function askJSON(system, prompt, { timeoutMs = 300000 } = {}) {
     try {
       return extractJson(await call(cfg, sys, prompt, timeoutMs));
     } catch (e) {
+      if (e instanceof Cancelled || isCancelled()) throw new Cancelled();
       lastErr = e;
     }
   }
